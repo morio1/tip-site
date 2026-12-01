@@ -5,6 +5,7 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
+header('X-Robots-Tag: noindex, nofollow');
 function reply(array $data, int $status = 200): never {
     http_response_code($status); echo json_encode($data, JSON_THROW_ON_ERROR); exit;
 }
@@ -16,6 +17,7 @@ if (strlen($config['rate_limit_key'] ?? '') < 32) reply(['error'=>'Service not c
 $db = new PDO($config['db_dsn'], $config['db_user'], $config['db_password'], [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES=>false, PDO::ATTR_DEFAULT_FETCH_MODE=>PDO::FETCH_ASSOC]);
 $db->exec("SET time_zone = '+00:00'");
 function input(): array {
+    if (!str_starts_with(strtolower($_SERVER['CONTENT_TYPE'] ?? ''),'application/json')) reply(['error'=>'Expected a JSON request.'],415);
     if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 16384) reply(['error'=>'Request too large.'],413);
     $raw = file_get_contents('php://input', false, null, 0, 16385);
     if (strlen($raw) > 16384) reply(['error'=>'Request too large.'],413);

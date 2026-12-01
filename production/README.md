@@ -1,6 +1,12 @@
-# TIP production implementation — phase 1
+# TIP production implementation
 
 The existing demo build remains unchanged (`npm run build` in frontend). The NGO build uses `npm run build -- --mode ngo --base=/`. It adds request forms, donations and the staff portal while retaining the design.
+
+See [the system guide and operational handbook](SYSTEM-GUIDE.md) for module explanations, roles, workflows and launch acceptance criteria.
+
+## Local UI review
+
+From `frontend`, run `npm run review` and open `http://localhost:8443/` and `http://localhost:8443/admin`. Choose the demo administrator button. Fictional submissions, notes, assignments and simulated bank donations are stored only in this browser. No PHP, MySQL, credentials or payment provider is used in review mode. Never enter real personal information. The review API is disabled in every production build.
 
 ## cPanel deployment (staging first)
 

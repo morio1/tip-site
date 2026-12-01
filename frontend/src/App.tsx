@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react'
 import ConstitutionPage from './ConstitutionPage'
-import { ProductionForm, production, type RequestKind } from './ProductionForms'
-import Admin from './ProductionAdmin'
+import { ProductionForm, production, review, type RequestKind } from './ProductionForms'
+import Admin from './OperationsDashboard'
 
 // ─── data ───────────────────────────────────────────────────────────────────
 
@@ -388,7 +388,7 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false)
   const heroRef = useRef<HTMLElement>(null)
 
-  if (production && /^\/admin\/?$/.test(window.location.pathname)) return <Admin />
+  if (production && /^\/admin\/?$/.test(window.location.pathname)) return <>{review&&<div style={{background:'#fff2ce',padding:'0.75rem',textAlign:'center'}}>LOCAL REVIEW · Fictional records only · No real payments or verification. <a href="/">Public website</a></div>}<Admin /></>
 
   if (page === 'constitution') {
     return <ConstitutionPage onBack={() => { setPage('home'); window.scrollTo({ top: 0 }) }} />
@@ -403,6 +403,7 @@ export default function App() {
     <div style={{ backgroundColor: 'var(--color-parchment)', minHeight: '100vh' }}>
       {production ? modal && <ProductionForm key={modal} kind={modal} close={() => setModal(null)} projects={PROJECTS.map(p=>p.title)} /> : <ContactModal mode={modal === 'donate' || modal === 'volunteer' || modal === 'contact' ? null : modal} onClose={() => setModal(null)} />}
       {production && <button className="tip-donate-button" onClick={()=>setModal('donate')}>Donate now</button>}
+      {review && <div style={{background:'#fff2ce',padding:'.6rem 1rem',textAlign:'center',fontSize:'.9rem'}}>LOCAL REVIEW · Test data only · No real donations. <a href="/admin" style={{textDecoration:'underline',fontWeight:600}}>Open demo admin</a></div>}
 
       {/* ── Nav ── */}
       <header

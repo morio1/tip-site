@@ -42,7 +42,7 @@ jobs:
           php -m | grep -i mbstring
       - name: Install schema and smoke-test public flows
         run: |
-          MYSQL_PWD=ci-root-only mysql -h127.0.0.1 -uroot tip_ci < production/database/schema.sql
+          MYSQL_PWD=ci-local-only mysql -h127.0.0.1 -utip_ci tip_ci < production/database/schema.sql
           php -r '$c=require "production/config.example.php"; $c["db_dsn"]="mysql:host=127.0.0.1;dbname=tip_ci;charset=utf8mb4"; $c["db_user"]="tip_ci"; $c["db_password"]="ci-local-only"; $c["rate_limit_key"]=bin2hex(random_bytes(32)); file_put_contents("production/tip-config.php","<?php return ".var_export($c,true).";");'
           php -S 127.0.0.1:8000 -t production/public > /tmp/tip-test.log 2>&1 &
           curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/api/donations.php | jq -e '.bank_available == false and .mpesa_available == false'

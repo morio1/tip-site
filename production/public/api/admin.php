@@ -1,9 +1,11 @@
 <?php
 require __DIR__.'/bootstrap.php';
 ini_set('session.use_strict_mode','1');
+ini_set('session.use_only_cookies','1');
 session_set_cookie_params(['secure'=>true,'httponly'=>true,'samesite'=>'Strict','path'=>'/api/']);
 session_start();
-$action=$_GET['action']??'dashboard';
+$action=$_GET['action']??'session';
+if (!is_string($action)) reply(['error'=>'Invalid action.'],400);
 if ($action==='login') {
     require_post(); rate_limit('login',8,900); $data=input();
     $q=$db->prepare('SELECT id,name,email,password_hash,role FROM staff WHERE email=? AND active=1'); $q->execute([email_field($data,'email',true)]); $staff=$q->fetch();
@@ -15,6 +17,14 @@ $q=$db->prepare('SELECT id,name,role FROM staff WHERE id=? AND active=1'); $q->e
 if (!$staff) {session_destroy();reply(['error'=>'Sign in required.'],401);} $_SESSION['last']=time();
 if ($action==='login' || $action==='session') reply(['staff'=>$staff,'csrf'=>$_SESSION['csrf']]);
 function roles(array $allowed): void {global $staff; if (!in_array($staff['role'],$allowed,true)) reply(['error'=>'Not permitted.'],403);}
+// Officers see their own assignments and category-specific incoming work.
+function request_scope(string $alias='r'): array {
+    global $staff;
+    if (in_array($staff['role'],['admin','director','auditor'],true)) return ['1=1',[]];
+    $categories=match($staff['role']){'programme'=>['invite','partner'],'membership'=>['join','volunteer'],'communications'=>['contact','sponsor'],default=>[]};
+    if (!$categories) return ['1=0',[]];
+    return ["($alias.assigned_to=? OR ($alias.assigned_to IS NULL AND $alias.kind IN (?,?)))",[$staff['id'],...$categories]];
+}
 function audit(string $action,string $ref,array $detail): void {global $db,$staff; $db->prepare('INSERT INTO audit_log(staff_id,action,object_ref,detail) VALUES(?,?,?,?)')->execute([$staff['id'],$action,$ref,json_encode($detail,JSON_THROW_ON_ERROR)]);}
 if ($_SERVER['REQUEST_METHOD']==='POST') {
     if (!hash_equals($_SESSION['csrf'],$_SERVER['HTTP_X_CSRF_TOKEN']??'')) reply(['error'=>'Invalid session token.'],403);
@@ -27,7 +37,8 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
         $follow=field($data,'follow_up_at',10); if ($follow!=='' && (!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$follow)||!checkdate((int)substr($follow,5,2),(int)substr($follow,8,2),(int)substr($follow,0,4)))) reply(['error'=>'Invalid follow-up date.'],422);
         $assignee=$data['assigned_to']??null; if ($assignee!==null && (!is_int($assignee)||$assignee<1)) reply(['error'=>'Invalid assignee.'],422);
         $note=field($data,'note',4000); $db->beginTransaction();
-        $q=$db->prepare('SELECT id,status,assigned_to,follow_up_at FROM requests WHERE reference=? FOR UPDATE');$q->execute([$ref]);$old=$q->fetch();if (!$old){$db->rollBack();reply(['error'=>'Request not found.'],404);}
+        [$scope,$scopeArgs]=request_scope();$q=$db->prepare("SELECT id,status,assigned_to,follow_up_at FROM requests r WHERE reference=? AND $scope FOR UPDATE");$q->execute([$ref,...$scopeArgs]);$old=$q->fetch();if (!$old){$db->rollBack();reply(['error'=>'Request not found.'],404);}
+        if (!in_array($staff['role'],['admin','director'],true) && $assignee!==null && $assignee!==(int)$staff['id'] && $assignee!==(int)$old['assigned_to']) {$db->rollBack();reply(['error'=>'Only managers may assign work to other officers.'],403);}
         if ($assignee!==null){$q=$db->prepare('SELECT id FROM staff WHERE id=? AND active=1');$q->execute([$assignee]);if (!$q->fetchColumn()){$db->rollBack();reply(['error'=>'Assignee unavailable.'],422);}}
         $db->prepare('UPDATE requests SET status=?,assigned_to=?,follow_up_at=? WHERE id=?')->execute([$status,$assignee,$follow?:null,$old['id']]);
         if ($note!=='') $db->prepare('INSERT INTO request_notes(request_id,staff_id,note) VALUES(?,?,?)')->execute([$old['id'],$staff['id'],$note]);
@@ -45,12 +56,13 @@ if ($_SERVER['REQUEST_METHOD']==='POST') {
 }
 if ($action==='requests') {
     roles(['admin','director','programme','membership','communications','auditor']);
-    reply(['requests'=>$db->query('SELECT r.*,s.name AS assigned_name FROM requests r LEFT JOIN staff s ON r.assigned_to=s.id ORDER BY r.created_at DESC LIMIT 200')->fetchAll(),'staff'=>$db->query('SELECT id,name FROM staff WHERE active=1 ORDER BY name')->fetchAll()]);
+    [$scope,$args]=request_scope();$q=$db->prepare("SELECT r.*,s.name AS assigned_name FROM requests r LEFT JOIN staff s ON r.assigned_to=s.id WHERE $scope ORDER BY r.created_at DESC LIMIT 200");$q->execute($args);
+    $people=$db->query('SELECT id,name FROM staff WHERE active=1 ORDER BY name')->fetchAll();reply(['requests'=>$q->fetchAll(),'staff'=>$people]);
 }
 if ($action==='notes') {
     roles(['admin','director','programme','membership','communications','auditor']);
-    $q=$db->prepare('SELECT n.note,n.created_at,s.name FROM request_notes n JOIN requests r ON r.id=n.request_id JOIN staff s ON s.id=n.staff_id WHERE r.reference=? ORDER BY n.id DESC LIMIT 100');$q->execute([field($_GET,'reference',24,true)]);reply(['notes'=>$q->fetchAll()]);
+    [$scope,$args]=request_scope();$q=$db->prepare("SELECT n.note,n.created_at,s.name FROM request_notes n JOIN requests r ON r.id=n.request_id JOIN staff s ON s.id=n.staff_id WHERE r.reference=? AND $scope ORDER BY n.id DESC LIMIT 100");$q->execute([field($_GET,'reference',24,true),...$args]);reply(['notes'=>$q->fetchAll()]);
 }
 if ($action==='donations') {roles(['admin','director','finance','auditor']);reply(['donations'=>$db->query('SELECT * FROM donations ORDER BY created_at DESC LIMIT 200')->fetchAll()]);}
 if ($action==='audit') {roles(['admin','director','auditor']);reply(['audit'=>$db->query('SELECT a.*,s.name FROM audit_log a JOIN staff s ON s.id=a.staff_id ORDER BY a.id DESC LIMIT 200')->fetchAll()]);}
-reply(['staff'=>$staff,'csrf'=>$_SESSION['csrf']]);
+reply(['error'=>'Unknown action.'],404);
