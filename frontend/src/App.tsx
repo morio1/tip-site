@@ -1,5 +1,7 @@
 import { useState, useRef } from 'react'
 import ConstitutionPage from './ConstitutionPage'
+import { ProductionForm, production, type RequestKind } from './ProductionForms'
+import Admin from './ProductionAdmin'
 
 // ─── data ───────────────────────────────────────────────────────────────────
 
@@ -382,9 +384,11 @@ function ContactModal({
 
 export default function App() {
   const [page, setPage] = useState<'home' | 'constitution'>('home')
-  const [modal, setModal] = useState<'sponsor' | 'invite' | 'join' | 'partner' | null>(null)
+  const [modal, setModal] = useState<RequestKind | 'donate' | null>(null)
   const [navOpen, setNavOpen] = useState(false)
   const heroRef = useRef<HTMLElement>(null)
+
+  if (production && /^\/admin\/?$/.test(window.location.pathname)) return <Admin />
 
   if (page === 'constitution') {
     return <ConstitutionPage onBack={() => { setPage('home'); window.scrollTo({ top: 0 }) }} />
@@ -397,7 +401,8 @@ export default function App() {
 
   return (
     <div style={{ backgroundColor: 'var(--color-parchment)', minHeight: '100vh' }}>
-      <ContactModal mode={modal} onClose={() => setModal(null)} />
+      {production ? modal && <ProductionForm key={modal} kind={modal} close={() => setModal(null)} projects={PROJECTS.map(p=>p.title)} /> : <ContactModal mode={modal === 'donate' || modal === 'volunteer' || modal === 'contact' ? null : modal} onClose={() => setModal(null)} />}
+      {production && <button className="tip-donate-button" onClick={()=>setModal('donate')}>Donate now</button>}
 
       {/* ── Nav ── */}
       <header
@@ -1603,6 +1608,7 @@ export default function App() {
               { label: 'Become a Partner', action: () => setModal('partner') },
               { label: 'Sponsor a Project', action: () => setModal('sponsor') },
               { label: 'Invite Us to Your Project', action: () => setModal('invite') },
+              ...(production ? [{label:'Volunteer with TIP',action:()=>setModal('volunteer')},{label:'General enquiry',action:()=>setModal('contact')},{label:'Make a donation',action:()=>setModal('donate')}] : []),
             ].map((item) => (
               <button
                 key={item.label}

@@ -1,0 +1,50 @@
+name: TIP production validation
+on:
+  push:
+    branches: ['production/**']
+  pull_request:
+    paths: ['production/**', 'frontend/**', '.github/workflows/production-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-only
+          MYSQL_DATABASE: tip_ci
+          MYSQL_USER: tip_ci
+          MYSQL_PASSWORD: ci-local-only
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build both frontend modes
+        working-directory: frontend
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run build -- --base=/tip-site/
+          npm run build -- --mode ngo --base=/
+      - name: PHP checks
+        run: |
+          php -v
+          find production -name '*.php' -print0 | xargs -0 -n1 php -l
+          php -m | grep -i pdo_mysql
+          php -m | grep -i mbstring
+      - name: Install schema and smoke-test public flows
+        run: |
+          MYSQL_PWD=ci-root-only mysql -h127.0.0.1 -uroot tip_ci < production/database/schema.sql
+          php -r '$c=require "production/config.example.php"; $c["db_dsn"]="mysql:host=127.0.0.1;dbname=tip_ci;charset=utf8mb4"; $c["db_user"]="tip_ci"; $c["db_password"]="ci-local-only"; $c["rate_limit_key"]=bin2hex(random_bytes(32)); file_put_contents("production/tip-config.php","<?php return ".var_export($c,true).";");'
+          php -S 127.0.0.1:8000 -t production/public > /tmp/tip-test.log 2>&1 &
+          curl --retry 8 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/api/donations.php | jq -e '.bank_available == false and .mpesa_available == false'
+          curl -fsS -H 'Content-Type: application/json' -d '{"kind":"join","full_name":"Test Applicant","email":"test@example.invalid","subject":"CI test","message":"Synthetic request","consent":true}' http://127.0.0.1:8000/api/requests.php | jq -e '.status == "new" and (.reference | startswith("REQ-"))'
+          MYSQL_PWD=ci-local-only mysql -h127.0.0.1 -utip_ci tip_ci -N -e 'SELECT COUNT(*) FROM requests' | grep -x 1

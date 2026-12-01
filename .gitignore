@@ -7,4 +7,6 @@ data/
 # React build output and local caches
 frontend/dist/
 frontend/.npm-cache/
+tip-config.php
+production/release/
 

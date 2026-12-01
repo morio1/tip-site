@@ -2,6 +2,8 @@
 
 **[Open the live website](https://morio1.github.io/tip-site/)**
 
+For the separate PHP/MySQL NGO deployment foundation, see [production deployment and release gates](production/README.md).
+
 A community website for youth-led climate action, green enterprise, and opportunity in Langata, Nairobi.
 
 This repository includes two website implementations:
